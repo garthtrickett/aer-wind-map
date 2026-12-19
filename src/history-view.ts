@@ -46,7 +46,7 @@ const numberControl = (
     <small>${unit}</small>
   </span></label>`;
 
-const forecastPreviewView = (history: HistoryPanel, propose: (proposal: Proposal) => void): TemplateResult => {
+const forecastPreviewView = (history: HistoryPanel, propose: (proposal: Proposal) => void, provider: "windy" | "aer"): TemplateResult => {
   const preview = history.forecastPreview;
   const refresh = (): void => propose({ kind: "forecastPreviewRefresh" });
   if (preview.phase === "idle" || preview.phase === "loading") return html`
@@ -61,7 +61,7 @@ const forecastPreviewView = (history: HistoryPanel, propose: (proposal: Proposal
     <div class="history-forecast-preview"><p role="status">No usable forecast is available for all selected conditions and linked spots.</p>
       <button type="button" class="secondary-button" @click=${refresh}>Retry forecast</button></div>`;
   const evaluation = evaluateForecastRules(summary, history.alertRules);
-  const sources = forecastSources([history, ...(preview.data.linked ?? []).map((entry) => entry.spot)]);
+  const sources = forecastSources([history, ...(preview.data.linked ?? []).map((entry) => entry.spot)], provider);
   const clock = new Intl.DateTimeFormat("en", { timeZone: summary.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return html`<div class="history-forecast-preview">
     <div class="history-forecast-heading">
@@ -85,17 +85,17 @@ const forecastPreviewView = (history: HistoryPanel, propose: (proposal: Proposal
     ${evaluation.linked.length ? html`<div class="history-linked-results"><strong>Linked points — all must pass</strong>
       ${evaluation.linked.map((peer) => html`<p>${peer.name}: <strong>${peer.evaluation.matched ? "Met" : "Not met"}</strong>
         ${peer.evaluation.rules.map((rule) => `${rule.matchingDays} / ${rule.minDays} needed in any ${rule.withinDays} days`).join(" or ")}</p>`)}
-      <small>Counts only shared matching hours, using the longest minimum window and shortest look-ahead of these points.</small>
+      <small>Counts only shared matching hours, using the shortest look-ahead of these points.</small>
     </div>` : nothing}
     ${summary.windows.length ? html`<p class="history-forecast-caption">All matching days in the next ${summary.horizonDays} days</p><ul class="history-forecast-windows" aria-label="Matching forecast days">
       ${summary.windows.map((window) => html`<li>
         <div class="forecast-window-heading"><span>${displayDate(window.start * 1000, summary.timezone)}</span>
-          <strong>${clock.format(new Date(window.start * 1000))}–${clock.format(new Date(window.end * 1000))}</strong></div>
+          <strong>${clock.format(new Date(window.start * 1000))}${provider === "windy" && window.end - window.start === 3600 ? "" :
+            `–${clock.format(new Date((provider === "windy" ? window.end - 3600 : window.end) * 1000))}`}</strong></div>
         ${forecastWindowView(forecastWindowConditions(spot, preview.data, window), summary.timezone)}
       </li>`)}
     </ul>` : html`<p>No days match your current conditions.</p>`}
-    ${summary.windows.length ? html`<p class="forecast-window-note">Ranges cover the matching hours shown, not the whole day. Directions are where wind and swell come from.
-      These are model forecasts; swell height is not breaking-wave height.</p>` : nothing}
+    ${summary.windows.length ? html`<p class="forecast-window-note">Ranges cover the forecast samples shown. Directions indicate where wind and swell come from. Swell heights describe offshore conditions.</p>` : nothing}
     ${summary.availableDays < summary.horizonDays ? html`<p>Usable forecast for ${summary.availableDays} of ${summary.horizonDays} days. The remaining days are unknown.</p>` : nothing}
     <small>Times are local to the spot (${summary.timezone}). ${sources.label}.
       ${sources.coverage} Checked ${clock.format(new Date(summary.checkedAt))}.</small>
@@ -126,11 +126,11 @@ const alertRulesView = (rules: readonly AlertDayRule[], propose: (proposal: Prop
     </div>`)}
     <button type="button" class="secondary-button" ?disabled=${rules.length >= maxAlertRules}
       @click=${() => change([...rules, { minDays: 2, withinDays: 4 }])}>Add rule</button>
-    <p>Searches every complete period within the look-ahead. Any rule can trigger; matching days need the consecutive hours above.</p>
+    <p>Searches every complete period within the look-ahead. Any rule can trigger when enough days contain a matching forecast sample.</p>
   </fieldset>`;
 };
 
-export const historyView = (history: HistoryPanel, propose: (proposal: Proposal) => void, savedSpots: readonly SavedSpot[], dayLookup: DayLookupPanel, now: number, compass: CompassForecast, mapTime: number | null, placeSearch: PlaceSearch, account?: import("./account-types.ts").AccountPanel): TemplateResult | typeof nothing => {
+export const historyView = (history: HistoryPanel, propose: (proposal: Proposal) => void, savedSpots: readonly SavedSpot[], dayLookup: DayLookupPanel, now: number, compass: CompassForecast, mapTime: number | null, placeSearch: PlaceSearch, account?: import("./account-types.ts").AccountPanel, provider: "windy" | "aer" = "aer"): TemplateResult | typeof nothing => {
   if (!history.open || !history.point) return nothing;
   const setCriteria = (criteria: HistoryCriteria): void => propose({ kind: "historyCriteriaChanged", criteria });
   const saveSpot = (asNew: boolean): void => propose({ kind: "savedSpotSaved",
@@ -171,7 +171,7 @@ export const historyView = (history: HistoryPanel, propose: (proposal: Proposal)
           </div>
         </div>
         <div class="history-body">
-          ${placeSearchView(placeSearch, propose)}
+          ${provider === "aer" ? placeSearchView(placeSearch, propose) : nothing}
           ${dayLookupView(dayLookup, propose, now)}
           <div class="history-intro">A day qualifies when the selected conditions meet every rule for at least
             ${criteria.minConsecutiveHours} consecutive hourly samples between 06:00 and 18:00 at the spot's local time.
@@ -189,7 +189,7 @@ export const historyView = (history: HistoryPanel, propose: (proposal: Proposal)
             <p class="history-direction-note">Use a swell-only marker offshore and a wind-only marker near shore, then link them below.</p>
             <div class="history-settings-layout">
               <div class="history-compass-column">${historyCompassView(criteria, reading, history.mapZoom, history.shoreNormal)}
-                ${shoreReferenceControls(history.shoreNormal, criteria, propose)}${compassForecastView(compass, reading, propose)}</div>
+                ${shoreReferenceControls(history.shoreNormal, criteria, propose)}${compassForecastView(compass, reading, propose, provider)}</div>
               <div class="history-settings-fields">
             <div class="history-controls">
               ${numberControl("Swell height from", criteria.minSwellHeight, 0, 15, .1,
@@ -263,8 +263,7 @@ export const historyView = (history: HistoryPanel, propose: (proposal: Proposal)
               </fieldset>
               <label class="history-alert-option"><input type="checkbox" .checked=${history.alertEnabled}
                 @change=${(event: Event) => propose({ kind: "savedSpotAlertChanged", enabled: (event.target as HTMLInputElement).checked })} />
-                Check the forecast when these conditions last at least
-                ${Math.max(2, criteria.minConsecutiveHours)} consecutive hourly samples, 06:00–18:00 local.
+                Check for a matching forecast sample between 06:00 and 18:00 local.
                 Connect Telegram in Saved spots for phone alerts.</label>
               <label class="history-alert-lookahead">Search the next
                 <input type="number" min="1" max=${String(maxForecastDays)} step="1" aria-label="Forecast look-ahead days"
@@ -277,7 +276,7 @@ export const historyView = (history: HistoryPanel, propose: (proposal: Proposal)
                   }} />days for a qualifying period
               </label><p class="history-alert-lookahead-help">Look-ahead starts today at the spot; up to ${maxForecastDays} forecast days are available.</p>
                 ${alertRulesView(history.alertRules, propose)}
-                ${history.alertEnabled ? forecastPreviewView(history, propose) : nothing}
+                ${history.alertEnabled ? forecastPreviewView(history, propose, provider) : nothing}
               ${history.saveFeedback ? html`<p class=${`history-save-feedback ${history.saveFeedback === "saved" ? "success" : "error"}`}
                 role=${history.saveFeedback === "saved" ? "status" : "alert"}>${history.saveFeedback === "saved" ? account?.user
                   ? account.sync === "saved" ? "Saved to your account. Open it from Saved spots on any device."

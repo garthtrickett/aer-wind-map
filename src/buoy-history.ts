@@ -14,9 +14,9 @@ export type BuoyHistoryResult =
 export const validHistoryDate = (date: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(date) &&
   date >= "1970-01-01" && Number.isFinite(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
 
-export const loadBuoyHistory = async (station: string, date: string): Promise<BuoyHistoryResult> => {
+export const loadBuoyHistory = async (station: string, date: string, fetcher: typeof fetch = fetch): Promise<BuoyHistoryResult> => {
   try {
-    const response = await fetch(`/api/buoy-history?${new URLSearchParams({ station, date })}`, { signal: AbortSignal.timeout(90_000) });
+    const response = await fetcher(`/api/buoy-history?${new URLSearchParams({ station, date })}`, { signal: AbortSignal.timeout(90_000) });
     const value: unknown = await response.json();
     if (typeof value !== "object" || value === null || !("ok" in value)) throw new Error("Invalid response");
     return value as BuoyHistoryResult;

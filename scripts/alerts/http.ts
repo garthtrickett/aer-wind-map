@@ -1,13 +1,15 @@
+import { isWindyOrigin } from "../windy-http.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isSavedSpot } from "../../src/saved-spots.ts";
 import { disconnectedTelegram } from "../../src/telegram-types.ts";
 import { digest, type AlertStore } from "./store.ts";
 
-export const createAlertHttp = ({ store, username, publicUrl, clock = Date.now, ownerFor, rememberOwner, accountFor }: Readonly<{
+export const createAlertHttp = ({ store, username, publicUrl, clock = Date.now, ownerFor, rememberOwner, accountFor, windyEnabled = false }: Readonly<{
   store: AlertStore | null; username: string; publicUrl: string; clock?: () => number;
   ownerFor?: (request: IncomingMessage) => string | null;
   rememberOwner?: (request: IncomingMessage, owner: string) => void;
   accountFor?: (request: IncomingMessage) => string | null;
+  windyEnabled?: boolean;
 }>) => {
   const limits = new Map<string, { count: number; until: number }>();
   const limit = (key: string, maximum: number): boolean => {
@@ -42,7 +44,12 @@ export const createAlertHttp = ({ store, username, publicUrl, clock = Date.now, 
     }
     if (!["POST", "PUT"].includes(request.method ?? "")) { json(response, 405, { error: "Method not allowed" }); return; }
     const origin = new URL(publicUrl).origin;
-    if (request.headers.origin !== origin || request.headers["sec-fetch-site"] === "cross-site") {
+    const windy = windyEnabled && isWindyOrigin(request);
+    const authenticated = accountFor?.(request);
+    if (windy && route !== "/api/telegram/view" && (!authenticated || authenticated === "expired-session")) {
+      json(response, 401, { error: "Sign in to Aer from the Windy plugin to manage Telegram alerts." }); return;
+    }
+    if (!windy && (request.headers.origin !== origin || request.headers["sec-fetch-site"] === "cross-site")) {
       json(response, 403, { error: "Open Aer directly to change Telegram alerts." }); return;
     }
     if (!request.headers["content-type"]?.startsWith("application/json")) { json(response, 415, { error: "JSON required" }); return; }
@@ -66,7 +73,7 @@ export const createAlertHttp = ({ store, username, publicUrl, clock = Date.now, 
         if (!limit(`link:${request.socket.remoteAddress ?? "unknown"}`, 10)) { json(response, 429, { error: "Too many connection links. Try again in 15 minutes." }); return; }
         const result = store.beginLink(owner, now);
         if (result.cookie) rememberOwner?.(request, digest(result.cookie));
-        if (result.cookie) response.setHeader("Set-Cookie", `aer_alerts=${result.cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${publicUrl.startsWith("https:") ? "; Secure" : ""}`);
+        if (result.cookie && !windy) response.setHeader("Set-Cookie", `aer_alerts=${result.cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${publicUrl.startsWith("https:") ? "; Secure" : ""}`);
         json(response, 200, { status: store.status(result.cookie ? digest(result.cookie) : owner, now),
           connectUrl: `https://t.me/${username}?start=${result.token}`, expiresAt: now + 600_000 }); return;
       }

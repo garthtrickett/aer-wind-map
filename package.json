@@ -31,7 +31,8 @@
     "smoke:telegram": "node tests/telegram-smoke.ts",
     "test:accounts": "node --test scripts/accounts/accounts.test.ts src/account-sync.test.ts src/account.test.ts",
     "smoke:accounts": "node tests/accounts-smoke.ts",
-    "test:wave-history": "node --test scripts/wave-history/wave-history.test.ts scripts/wave-history/worker.test.ts"
+    "test:wave-history": "node --test scripts/wave-history/wave-history.test.ts scripts/wave-history/worker.test.ts",
+    "build:windy": "rollup --config rollup.windy.config.mjs"
   },
   "dependencies": {
     "@esri/wayback-core": "1.1.0",
@@ -45,9 +46,14 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
+    "@rollup/plugin-node-resolve": "^16.1.0",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^24.19.0",
+    "@windycom/plugin-devtools": "^3.0.7",
     "esbuild": "^0.28.2",
+    "rollup": "^4.71.1",
+    "rollup-plugin-svelte": "^7.2.3",
+    "svelte": "^4.2.20",
     "typescript": "^7.0.2",
     "vite": "^8.3.1"
   }

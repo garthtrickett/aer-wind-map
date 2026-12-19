@@ -12,6 +12,12 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "paths": {
+      "@windy/*": [
+        "./node_modules/@windycom/plugin-devtools/types/*",
+        "./node_modules/@windycom/plugin-devtools/types/client/*"
+      ]
+    },
     "types": [
       "vite/client",
       "node"

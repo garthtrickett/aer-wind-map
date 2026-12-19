@@ -1,3 +1,4 @@
+import { isWindyOrigin } from "../windy-http.ts";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
@@ -37,7 +38,7 @@ export function createWaveHistoryRuntime(env: NodeJS.ProcessEnv = process.env, a
           if (!configured || !store) { reply(response, 503, { error: "The server archive connection is not configured yet." }); return; }
           // Browser requests must match the configured origin; no cross-site queue creation.
           const origin = request.headers.origin;
-          if (!origin || origin !== env.PUBLIC_APP_URL?.replace(/\/$/, "")) { reply(response, 403, { error: "Open Aer on its configured domain to prepare history." }); return; }
+          if (!origin || (origin !== env.PUBLIC_APP_URL?.replace(/\/$/, "") && !(env.AER_WINDY_ENABLED === "true" && isWindyOrigin(request)))) { reply(response, 403, { error: "Open Aer on its configured domain to prepare history." }); return; }
           const owner = accountFor(request);
           if (!owner || owner === "expired-session") { reply(response, 401, { error: "Sign in to prepare new ECMWF history. Previously cached history is available without signing in." }); return; }
           store.enqueue(keys, owner); worker?.tick();

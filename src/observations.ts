@@ -162,11 +162,11 @@ export const parseNdbcObservations = (text: string, names: ReadonlyMap<string, s
   });
 };
 
-export const loadObservations = async (query: ObservationQuery): Promise<ObservationResult> => {
+export const loadObservations = async (query: ObservationQuery, fetcher: typeof fetch = fetch): Promise<ObservationResult> => {
   const parameters = new URLSearchParams({ ...Object.fromEntries(Object.entries(query.bounds).map(([key, value]) => [key, String(value)])),
     buoys: String(query.buoys), wind: String(query.wind), taiwanCoastalWind: String(query.taiwanCoastalWind !== false) });
   try {
-    const response = await fetch(`/api/observations?${parameters}`, { signal: AbortSignal.timeout(45_000) });
+    const response = await fetcher(`/api/observations?${parameters}`, { signal: AbortSignal.timeout(45_000) });
     if (!response.ok) return { ok: false, error: { kind: "network", message: `Observation request failed (${response.status}).` } };
     const value: unknown = await response.json(), batch = record(value);
     if (!Array.isArray(batch.stations) || !Array.isArray(batch.issues) || typeof batch.fetchedAt !== "string")

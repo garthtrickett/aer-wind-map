@@ -1,0 +1,29 @@
+:host { display: block; background: #f7fbfa; color: #17323b; font: 14px/1.45 system-ui, sans-serif; }
+button, input, select { color: inherit; }
+.aer-panel { padding: 14px; }
+.aer-panel > :where(nav, section, form, .aer-tools) { margin-bottom: 14px; }
+.aer-panel > nav, .aer-tools, .aer-point-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aer-panel > nav { padding-bottom: 12px; border-bottom: 1px solid #cdded8; }
+.aer-panel :where(nav, .aer-tools, .aer-point, .aer-spots, .aer-login) button, .aer-panel > button {
+  padding: 6px 10px; color: #163d39; background: #ecf6f2; border: 1px solid #9bbdb0; border-radius: 6px;
+}
+.aer-panel > nav button:disabled, .aer-tools button[aria-pressed=true] { background: #18675b; color: white; opacity: 1; }
+.aer-panel input[type=search], .aer-login input { padding: 7px; border: 1px solid #9bbdb0; border-radius: 6px; background: white; max-width: 100%; }
+.aer-point { background: #edf6f2; padding: 12px; border-radius: 8px; }
+.aer-point p { margin: 6px 0; }
+.aer-point dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; margin-bottom: 0; }
+.aer-point dd { margin: 0; font-weight: 650; }
+.aer-spots { padding: 0; list-style: none; }
+.aer-spots li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 5px 0; }
+.aer-cached { color: #106851; font-weight: 650; }
+.aer-login { display: grid; gap: 6px; max-width: 360px; }
+.aer-panel .account-settings, .aer-panel .telegram-settings { color: #e8f7f2; background: #0c3442; padding: 12px; border-radius: 8px; }
+.aer-panel .modal-scrim { position: relative; inset: auto; display: block; padding: 0; background: none; backdrop-filter: none; }
+.aer-panel :where(.history-panel,.details,.saved-spots-panel) { width: 100%; max-height: none; box-shadow: none; }
+.aer-panel .saved-spots-panel { position: static; }
+.aer-panel .history-body { overflow: visible; padding-inline: 12px; }
+.aer-panel .history-settings-layout { grid-template-columns: minmax(0,1fr); }
+.aer-panel .history-head { padding-inline: 12px; }
+@media (max-width: 620px) {
+  .aer-panel { max-height: 66vh; max-height: 66dvh; overflow-y: auto; }
+}

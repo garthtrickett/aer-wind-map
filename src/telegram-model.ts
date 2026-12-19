@@ -72,8 +72,8 @@ export const presentTelegram = (panel: TelegramPanel, proposal: TelegramProposal
   }
 };
 
-export const telegramRequest = async (action: TelegramAction, spots: readonly SavedSpot[], revision: number, userId?: string): Promise<TelegramReply> => {
-  const response = await fetch(`/api/telegram/${action === "sync" ? "spots" : action}`, {
+export const telegramRequest = async (action: TelegramAction, spots: readonly SavedSpot[], revision: number, userId?: string, fetcher: typeof fetch = fetch): Promise<TelegramReply> => {
+  const response = await fetcher(`/api/telegram/${action === "sync" ? "spots" : action}`, {
     method: action === "status" ? "GET" : action === "sync" ? "PUT" : "POST",
     credentials: "same-origin", signal: AbortSignal.timeout(15_000),
     headers: { ...(userId ? { "X-Aer-Account": userId } : {}), ...(action === "status" ? {} : { "Content-Type": "application/json" }) },

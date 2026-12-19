@@ -23,7 +23,7 @@ export const createAlertRuntime = (env: NodeJS.ProcessEnv = process.env,
   const monitor = createMonitor({ store, telegram, publicUrl });
   const controller = new AbortController();
   let ready = false;
-  const handle = createAlertHttp({ store, username, publicUrl, ...account });
+  const handle = createAlertHttp({ store, username, publicUrl, windyEnabled: env.AER_WINDY_ENABLED === "true", ...account });
   const unavailable = createAlertHttp({ store: null, username: "", publicUrl: "" });
   const task = (async () => {
     while (!controller.signal.aborted && !ready) {

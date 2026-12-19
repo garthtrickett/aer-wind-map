@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to AER in Windy</title>
+<style>
+body{font:1rem/1.5 system-ui;margin:4rem auto;padding:0 1rem;max-width:32rem;color:#182431}
+input{box-sizing:border-box;width:100%;padding:.7rem;font:inherit}
+button{margin-top:.8rem;padding:.6rem 1rem;font:inherit}
+</style>
+<h1>Sign in to AER in Windy</h1>
+<p>Paste this one-time code into the Account panel in your AER plugin.</p>
+<label for="code">Sign-in code</label>
+<input id="code" readonly autocomplete="off" spellcheck="false">
+<button type="button" id="copy" disabled>Copy code</button>
+<p id="status" role="status"></p>
+<script type="module" src="/windy-sign-in.js"></script>
+</html>

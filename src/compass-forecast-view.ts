@@ -6,7 +6,7 @@ import { displayDateTime } from "./dates.ts";
 
 const direction = (bearing: number | null): string => bearing === null ? "Direction unavailable" : `${compassDirection(bearing)} ${Math.round(bearing)}°`;
 export const compassForecastView = (panel: CompassForecast, reading: CompassReading | null,
-  propose: (proposal: CompassForecastProposal) => void): TemplateResult => html`
+  propose: (proposal: CompassForecastProposal) => void, provider: "windy" | "aer" = "aer"): TemplateResult => html`
   <section class="compass-forecast" aria-label="Wind and swell direction forecast">
     <div class="compass-forecast-controls"><label>Directions for
       <select aria-label="Compass forecast time" .value=${panel.mode}
@@ -27,5 +27,5 @@ export const compassForecastView = (panel: CompassForecast, reading: CompassRead
         <span>${reading?.swell ? html`${reading.swell.height === 0 ? "No swell" : direction(reading.swell.direction)}${reading.swell.height !== null ? ` · ${reading.swell.height.toFixed(1)} m` : ""}${reading.swell.period !== null ? ` · ${reading.swell.period.toFixed(1)} s` : ""}` : "No swell forecast for this hour"}</span>
         ${reading?.swell ? html`<small>${reading.swell.direction === null ? "No direction to compare" : reading.swell.fits ? "Direction inside range" : "Direction outside range"}</small>` : nothing}</p>` : nothing}
     ` : nothing}
-    <p class="compass-forecast-note">Solid edges: your ranges. Dashed lines: forecast directions from. ${panel.source !== "swell" ? "ECMWF wind." : ""} ${panel.source !== "wind" ? "MFWAM primary swell (hourly interpolation)." : ""} Not station observations.</p>
+    <p class="compass-forecast-note">Solid edges: your ranges. Dashed lines: forecast directions from. ${panel.source !== "swell" ? "ECMWF wind." : ""} ${panel.source !== "wind" ? provider === "windy" ? "ECMWF WAM primary swell from Windy." : "MFWAM primary swell (hourly interpolation)." : ""} Not station observations.</p>
   </section>`;

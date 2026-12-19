@@ -1,3 +1,4 @@
+import { allowWindyRequest } from "./windy-http.ts";
 import { createWaveHistoryRuntime } from "./wave-history/runtime.ts";
 import { createAlertRuntime } from "./alerts/runtime.ts";
 import { createAccountRuntime } from "./accounts/runtime.ts";
@@ -43,6 +44,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (process.env.AER_WINDY_ENABLED === "true" && allowWindyRequest(request, response, pathname)) return;
   if (pathname === "/api/wave-history") {
     await waveHistory.handle(request, response);
     return;
@@ -64,12 +66,14 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  const windyFrontend = pathname === "/" && request.url === "/" &&
+    process.env.AER_WINDY_ENABLED === "true" && process.env.AER_WINDY_FRONTEND === "true";
   const candidate = resolve(root, `.${pathname}`);
   if (candidate !== root && !candidate.startsWith(root + sep)) {
     response.writeHead(403).end();
     return;
   }
-  const file = pathname === "/" ? resolve(root, "index.html") : candidate;
+  const file = pathname === "/" ? resolve(root, windyFrontend ? "windy.html" : "index.html") : candidate;
   const compressed = pathname === "/decoder/eccodes.wasm" && request.headers["accept-encoding"]?.includes("gzip");
   const source = compressed ? `${file}.gz` : file;
   let info;
@@ -86,6 +90,11 @@ const server = createServer(async (request, response) => {
     "Content-Length": info.size,
     "Cache-Control": pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    ...((windyFrontend || pathname === "/windy.html" || pathname === "/windy-sign-in.html") ? {
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "Referrer-Policy": "no-referrer",
+    } : {}),
+    ...(pathname.startsWith("/windy-plugin/") ? { "Access-Control-Allow-Origin": "https://www.windy.com" } : {}),
     ...(compressed ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : {}),
   });
   if (request.method === "HEAD") { response.end(); return; }

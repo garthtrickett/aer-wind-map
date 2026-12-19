@@ -1,3 +1,4 @@
+import { isWindyOrigin, windyBearer } from "../windy-http.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { validAccountSpots } from "../../src/account-types.ts";
 import { hashSecret, normalizeEmail, sessionLifetime, validSecret, type AccountStore } from "./store.ts";
@@ -6,8 +7,8 @@ import type { LoginMailer } from "./email.ts";
 export const cookieValue = (request: IncomingMessage, name: string): string | null =>
   request.headers.cookie?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
 
-export const createAccountHttp = ({ store, publicUrl, mailer, clock = Date.now }: {
-  store: AccountStore | null; publicUrl: string; mailer: LoginMailer | null; clock?: () => number;
+export const createAccountHttp = ({ store, publicUrl, mailer, windyEnabled = false, clock = Date.now }: {
+  store: AccountStore | null; publicUrl: string; mailer: LoginMailer | null; windyEnabled?: boolean; clock?: () => number;
 }) => {
   const cookie = (name: string, token: string, age: number) =>
     `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${publicUrl.startsWith("https:") ? "; Secure" : ""}`;
@@ -19,14 +20,16 @@ export const createAccountHttp = ({ store, publicUrl, mailer, clock = Date.now }
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const route = new URL(request.url ?? "/", "http://localhost").pathname;
     const now = clock();
-    const token = cookieValue(request, "aer_session");
-    const user = store?.session(token, now) ?? null;
+    const windy = windyEnabled && isWindyOrigin(request);
+    const audience = windy ? "windy" : "aer";
+    const token = windy ? windyBearer(request) : cookieValue(request, "aer_session");
+    const user = store?.session(token, now, audience) ?? null;
     const snapshot = () => ({ available: !!store, emailEnabled: !!store && !!mailer, user,
       ...(user ? store!.data(user.id) : { spots: [], revision: 0, importedSources: [] }) });
     if (route === "/api/account/session" && request.method === "GET") { json(response, 200, snapshot()); return; }
     if (!store) { json(response, 503, { error: "Account storage is not configured yet. Your browser spots are still available." }); return; }
     if (!["POST", "PUT"].includes(request.method ?? "")) { json(response, 405, { error: "Method not allowed" }); return; }
-    if (request.headers.origin !== new URL(publicUrl).origin || request.headers["sec-fetch-site"] === "cross-site") {
+    if (!windy && (request.headers.origin !== new URL(publicUrl).origin || request.headers["sec-fetch-site"] === "cross-site")) {
       json(response, 403, { error: "Open Aer directly to manage your account." }); return;
     }
     if (!request.headers["content-type"]?.startsWith("application/json")) { json(response, 415, { error: "JSON required" }); return; }
@@ -53,9 +56,9 @@ export const createAccountHttp = ({ store, publicUrl, mailer, clock = Date.now }
           !store.allow("email-global", 100, 3_600_000, now)) {
           json(response, 429, { error: "Too many sign-in emails. Please wait before requesting another." }); return;
         }
-        const link = store.issueLink(email, now);
-        try { await mailer(email, `${publicUrl.replace(/\/$/, "")}/#login=${link}`); }
-        catch { store.revokeLink(link); json(response, 503, { error: "The sign-in email could not be sent. Please try again later." }); return; }
+        const link = store.issueLink(email, now, audience);
+        try { await mailer(email, `${publicUrl.replace(/\/$/, "")}/${windy ? "windy-sign-in.html" : ""}#login=${link}`); }
+        catch { store.revokeLink(link, audience); json(response, 503, { error: "The sign-in email could not be sent. Please try again later." }); return; }
         json(response, 202, { message: "Check your inbox for your Aer sign-in link. It expires in 15 minutes." }); return;
       }
       if (["/api/account/preview-link", "/api/account/confirm-link"].includes(route) && request.method === "POST") {
@@ -63,21 +66,21 @@ export const createAccountHttp = ({ store, publicUrl, mailer, clock = Date.now }
           json(response, 400, { error: "This sign-in link is invalid or expired. Request a new one." }); return;
         }
         if (route.endsWith("preview-link")) {
-          const email = store.previewLink(raw.token, now);
+          const email = store.previewLink(raw.token, now, audience);
           json(response, email ? 200 : 400, email ? { email } : { error: "This sign-in link is invalid or expired. Request a new one." }); return;
         }
-        const legacyCookie = cookieValue(request, "aer_alerts");
-        const login = store.consumeLink(raw.token, now, legacyCookie && validSecret(legacyCookie) ? hashSecret(legacyCookie) : null);
+        const legacyCookie = windy ? null : cookieValue(request, "aer_alerts");
+        const login = store.consumeLink(raw.token, now, legacyCookie && validSecret(legacyCookie) ? hashSecret(legacyCookie) : null, audience);
         if (!login) { json(response, 400, { error: "This sign-in link is invalid or expired. Request a new one." }); return; }
         // Rotate any current session. A link cannot fixate a previously issued session.
-        store.logout(token);
-        response.setHeader("Set-Cookie", cookie("aer_session", login.token, sessionLifetime / 1000));
-        json(response, 200, { available: true, emailEnabled: !!mailer, user: login.user, ...store.data(login.user.id) }); return;
+        store.logout(token, audience);
+        if (!windy) response.setHeader("Set-Cookie", cookie("aer_session", login.token, sessionLifetime / 1000));
+        json(response, 200, { available: true, emailEnabled: !!mailer, user: login.user, ...store.data(login.user.id), ...(windy ? { windySession: login.token } : {}) }); return;
       }
       if (route === "/api/account/logout" && request.method === "POST") {
         if (raw.userId && raw.userId !== user?.id) { json(response, 401, { error: "Your account session changed. Refresh before signing out." }); return; }
-        store.logout(token);
-        response.setHeader("Set-Cookie", [cookie("aer_session", "", 0), cookie("aer_alerts", "", 0)]);
+        store.logout(token, audience);
+        if (!windy) response.setHeader("Set-Cookie", [cookie("aer_session", "", 0), cookie("aer_alerts", "", 0)]);
         json(response, 200, { available: true, emailEnabled: !!mailer, user: null, spots: [], revision: 0, importedSources: [] }); return;
       }
       if (!user) { json(response, 401, { error: "Sign in to save spots to your account. Your changes remain on this device." }); return; }

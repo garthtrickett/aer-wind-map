@@ -99,33 +99,36 @@ test("single-source points do not require or download unused marine/wind data", 
   assert.equal(scoreForecastData(offshore, result.data, at)?.matchingDays, 14);
 });
 
-test("linked points use the longest hourly requirement and shortest look-ahead", () => {
+test("linked points use one shared matching hour and the shortest look-ahead", () => {
   const longer = { ...coast, alertLookAheadDays: 7, criteria: { ...coast.criteria, minConsecutiveHours: 3 } };
   const result = scoreForecastData(offshore, { wave, wind, linked: [{ spot: longer, wave,
     wind: { ...wind, second: time.map(() => 355) } }] }, at)!;
-  assert.equal(result.requiredHours, 3);
+  assert.equal(result.requiredHours, 1);
   assert.equal(result.horizonDays, 7);
   assert.equal(result.matchingDays, 7);
 });
 
-test("14-day alerts require consecutive matching hours on each local day", () => {
+test("14-day alerts count one matching hourly sample on each local day", () => {
   const summary = scoreForecastAlert(spot, wave, wind, new Date("2026-09-27T00:00:00Z"));
   assert.ok(summary);
   assert.equal(summary.horizonDays, 14);
   assert.equal(summary.availableDays, 14);
-  assert.equal(summary.requiredHours, 2);
-  assert.equal(summary.matchingDays, 2);
+  assert.equal(summary.requiredHours, 1);
+  assert.equal(summary.matchingDays, 3);
   assert.equal(summary.nextWindowStart, time[30]);
   assert.equal(scoreForecastAlert({ ...spot, criteria: { ...spot.criteria, minConsecutiveHours: 3 } },
-    wave, wind, new Date("2026-09-27T00:00:00Z"))?.matchingDays, 0);
-  assert.equal(scoreForecastAlert({ ...spot, criteria: { ...spot.criteria, minConsecutiveHours: 1 } },
-    wave, wind, new Date("2026-09-27T00:00:00Z"))?.requiredHours, 2);
+    wave, wind, new Date("2026-09-27T00:00:00Z"))?.matchingDays, 3,
+    "the minimum historical window does not change forecast alerts");
+  const singleHour = scoreForecastAlert({ ...spot, criteria: { ...spot.criteria, minConsecutiveHours: 1 } },
+    wave, wind, new Date("2026-09-27T00:00:00Z"));
+  assert.equal(singleHour?.requiredHours, 1);
+  assert.equal(singleHour?.matchingDays, 3, "isolated matching hours now count as a matching day");
 });
 
 test("expired hours and missing paired wave data do not become alert days", () => {
   const now = new Date("2026-09-28T12:00:00Z");
   const summary = scoreForecastAlert(spot, wave, wind, now);
-  assert.equal(summary?.matchingDays, 1);
+  assert.equal(summary?.matchingDays, 2);
   const noWave = { ...wave, first: time.map(() => null) };
   assert.equal(scoreForecastAlert(spot, noWave, wind, now), null);
 });
@@ -133,13 +136,13 @@ test("expired hours and missing paired wave data do not become alert days", () =
 test("forecast alerts reject swell periods above the saved maximum", () => {
   const capped = { ...spot, criteria: { ...spot.criteria, maxSwellPeriod: 12 } };
   const now = new Date("2026-09-27T00:00:00Z");
-  assert.equal(scoreForecastAlert(capped, wave, wind, now)?.matchingDays, 2);
+  assert.equal(scoreForecastAlert(capped, wave, wind, now)?.matchingDays, 3);
   const longer = { ...wave, second: time.map(() => 12.5) };
   assert.equal(scoreForecastAlert(capped, longer, wind, now)?.matchingDays, 0);
-  assert.equal(scoreForecastAlert(spot, longer, wind, now)?.matchingDays, 2);
+  assert.equal(scoreForecastAlert(spot, longer, wind, now)?.matchingDays, 3);
 });
 
-test("only 06:00–18:00 at the spot counts; windows end at 18:00 and never bridge missing hours", () => {
+test("only 06:00–18:00 at the spot counts; windows end at 18:00 and do not bridge gaps", () => {
   const allGood = { ...wind, second: time.map(() => 355) };
   const at = new Date("2026-09-27T00:00:00Z");
   const utc = scoreForecastAlert(spot, wave, allGood, at)!;
@@ -151,7 +154,10 @@ test("only 06:00–18:00 at the spot counts; windows end at 18:00 and never brid
   const nights = { ...wind, second: time.map((_, index) => index % 24 < 6 || index % 24 >= 18 ? 355 : 180) };
   assert.equal(scoreForecastAlert(spot, wave, nights, at)?.matchingDays, 0);
   const gaps = { ...wind, second: time.map((_, index) => [6, 8].includes(index % 24) ? 355 : 180) };
-  assert.equal(scoreForecastAlert(spot, wave, gaps, at)?.matchingDays, 0);
+  const separated = scoreForecastAlert(spot, wave, gaps, at)!;
+  assert.equal(separated.matchingDays, 14);
+  assert.equal(separated.windows[0].start, time[6]);
+  assert.equal(separated.windows[0].end, time[7], "a one-hour window ends at the next hour");
 });
 
 
@@ -203,9 +209,9 @@ test("MFWAM's shorter coverage leaves later days unknown without extending swell
     second: time.map((_, i) => shortWave.second[i] ?? null), third: time.map((_, i) => shortWave.third[i] ?? null) };
   assert.deepEqual(scoreForecastAlert(spot, missingTail, hourlyWind, now), summary);
   const gusty = { ...hourlyWind, second: time.map((_, i) => i % 24 === 7 ? 180 : 355) };
-  const threeHours = { ...spot, criteria: { ...spot.criteria, minConsecutiveHours: 3 } };
-  const withHourlyWind = scoreForecastAlert(threeHours, shortWave, gusty, now)!;
-  assert.equal(withHourlyWind.windows[0].start, time[8], "the 07:00 wind change interrupts a matching run");
+  const withHourlyWind = scoreForecastAlert(spot, shortWave, gusty, now)!;
+  assert.equal(withHourlyWind.windows[0].start, time[6]);
+  assert.equal(withHourlyWind.windows[0].end, time[7], "the 07:00 wind change ends the first matching hour");
 });
 
 test("draft forecasts report network and malformed-data failures", async () => {
@@ -292,6 +298,6 @@ test("look-ahead changes score the cached hours without changing the conditions 
   assert.equal(short.horizonDays, 3);
   assert.equal(short.availableDates?.length, 3);
   assert.equal(short.matchingDays, 1);
-  assert.equal(scoreForecastAlert(spot, wave, wind, now)?.matchingDays, 2);
+  assert.equal(scoreForecastAlert(spot, wave, wind, now)?.matchingDays, 3);
   assert.equal(evaluateForecastRules(short, [{ minDays: 2, withinDays: 3 }]).matched, false);
 });

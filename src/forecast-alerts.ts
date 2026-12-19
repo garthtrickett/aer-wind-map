@@ -74,9 +74,11 @@ type ScoringSpot = Pick<SavedSpot, "criteria" | "alertLookAheadDays">;
 type ForecastPointData = Readonly<{ wave: ForecastSeries; wind: ForecastSeries }>;
 type LinkedForecast = ForecastPointData & Readonly<{ spot: SavedSpot }>;
 
-export const forecastSources = (spots: readonly ScoringSpot[]) => {
+export const forecastSources = (spots: readonly ScoringSpot[], provider: "windy" | "aer" = "aer") => {
   const swell = spots.some((spot) => conditionSource(spot.criteria) !== "wind");
   const wind = spots.some((spot) => conditionSource(spot.criteria) !== "swell");
+  if (provider === "windy") return { label: [swell ? "ECMWF WAM primary swell" : "", wind ? "ECMWF IFS wind" : ""].filter(Boolean).join(" + "),
+    coverage: "From Windy. Forecast times and coverage depend on the model and your Windy plan." };
   return { label: [swell ? `${forecastSwell.label} primary swell` : "", wind ? "ECMWF IFS wind" : ""].filter(Boolean).join(" + "),
     coverage: swell ? forecastSwellCoverage : "Hourly wind forecasts cover up to 14 days." };
 };
@@ -99,7 +101,7 @@ const scoreGroup = (spot: ScoringSpot, data: ForecastPointData, linked: readonly
     new Date(firstDay + index * 86_400_000).toISOString().slice(0, 10));
   const days = new Map(dates.map((date) => [date, { available: 0, run: 0, lastTime: null as number | null,
     runStart: null as number | null, firstWindow: null as number | null, windowEnd: null as number | null }]));
-  const requiredHours = Math.max(2, ...entries.map((entry) => entry.spot.criteria.minConsecutiveHours));
+  const requiredHours = 1;
   // Intersect raw UTC hours, not each point's first daily window: a later run may overlap.
   for (const time of seriesFor(spot, data).time) {
     if (time * 1000 < now.getTime()) continue;
@@ -257,7 +259,7 @@ const loadSpotData = async (spots: readonly SavedSpot[], fetcher: typeof fetch):
   return data;
 };
 
-const groupData = (spot: SavedSpot, catalog: readonly SavedSpot[], results: ReadonlyMap<string, ForecastDataResult>): ForecastDataResult => {
+export const groupData = (spot: SavedSpot, catalog: readonly SavedSpot[], results: ReadonlyMap<string, ForecastDataResult>): ForecastDataResult => {
   const group = linkedSpotGroup(spot, catalog);
   if (group.missing.length) return { ok: false, error: { kind: "unavailable" } };
   const own = results.get(spot.id);

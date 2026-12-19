@@ -6,6 +6,8 @@ import type { AccountUser } from "../../src/account-types.ts";
 import type { SavedSpot } from "../../src/saved-spots.ts";
 
 export const hashSecret = (text: string): string => createHash("sha256").update(text).digest("hex");
+export type SessionAudience = "aer" | "windy";
+const tokenHash = (token: string, audience: SessionAudience) => hashSecret(audience === "windy" ? `windy:${token}` : token);
 const secret = (): string => randomBytes(32).toString("base64url");
 export const validSecret = (text: string): boolean => /^[A-Za-z0-9_-]{43}$/.test(text);
 export const normalizeEmail = (raw: unknown): string | null => {
@@ -70,29 +72,29 @@ export const openAccountStore = (path: string) => {
     close: () => db.close(), data, setTelegramOwner,
     telegramOwner: (userId: string): string | null =>
       (db.prepare("SELECT telegram_owner FROM account_users WHERE id=?").get(userId) as { telegram_owner: string | null }).telegram_owner,
-    session(token: string | null, now: number): AccountUser | null {
+    session(token: string | null, now: number, audience: SessionAudience = "aer"): AccountUser | null {
       if (!token || !validSecret(token)) return null;
       const row = db.prepare(`SELECT u.id,u.email FROM account_sessions s JOIN account_users u ON u.id=s.user_id
-        WHERE s.token=? AND s.expires_at>?`).get(hashSecret(token), now) as AccountUser | undefined;
+        WHERE s.token=? AND s.expires_at>?`).get(tokenHash(token, audience), now) as AccountUser | undefined;
       return row ?? null;
     },
-    issueLink(email: string, now: number): string {
+    issueLink(email: string, now: number, audience: SessionAudience = "aer"): string {
       db.prepare("DELETE FROM account_login_links WHERE expires_at<=?").run(now);
       const token = secret();
-      db.prepare("INSERT INTO account_login_links VALUES (?,?,?)").run(hashSecret(token), email, now + linkLifetime);
+      db.prepare("INSERT INTO account_login_links VALUES (?,?,?)").run(tokenHash(token, audience), email, now + linkLifetime);
       return token;
     },
-    previewLink(token: string, now: number): string | null {
+    previewLink(token: string, now: number, audience: SessionAudience = "aer"): string | null {
       if (!validSecret(token)) return null;
       return (db.prepare("SELECT email FROM account_login_links WHERE token=? AND expires_at>?")
-        .get(hashSecret(token), now) as { email: string } | undefined)?.email ?? null;
+        .get(tokenHash(token, audience), now) as { email: string } | undefined)?.email ?? null;
     },
-    revokeLink(token: string) { db.prepare("DELETE FROM account_login_links WHERE token=?").run(hashSecret(token)); },
-    consumeLink(token: string, now: number, legacyOwner: string | null): { token: string; user: AccountUser } | null {
+    revokeLink(token: string, audience: SessionAudience = "aer") { db.prepare("DELETE FROM account_login_links WHERE token=?").run(tokenHash(token, audience)); },
+    consumeLink(token: string, now: number, legacyOwner: string | null, audience: SessionAudience = "aer"): { token: string; user: AccountUser } | null {
       if (!validSecret(token)) return null;
       return transaction(() => {
         const row = db.prepare("SELECT email FROM account_login_links WHERE token=? AND expires_at>?")
-          .get(hashSecret(token), now) as { email: string } | undefined;
+          .get(tokenHash(token, audience), now) as { email: string } | undefined;
         if (!row) return null;
         db.prepare("DELETE FROM account_login_links WHERE email=?").run(row.email);
         db.prepare("INSERT OR IGNORE INTO account_users(id,email,created_at) VALUES (?,?,?)").run(randomUUID(), row.email, now);
@@ -100,11 +102,11 @@ export const openAccountStore = (path: string) => {
         if (legacyOwner && !this.telegramOwner(user.id)) setTelegramOwner(user.id, legacyOwner);
         db.prepare("DELETE FROM account_sessions WHERE expires_at<=?").run(now);
         const session = secret();
-        db.prepare("INSERT INTO account_sessions VALUES (?,?,?)").run(hashSecret(session), user.id, now + sessionLifetime);
+        db.prepare("INSERT INTO account_sessions VALUES (?,?,?)").run(tokenHash(session, audience), user.id, now + (audience === "windy" ? 12 * 3_600_000 : sessionLifetime));
         return { token: session, user };
       });
     },
-    logout(token: string | null) { if (token) db.prepare("DELETE FROM account_sessions WHERE token=?").run(hashSecret(token)); },
+    logout(token: string | null, audience: SessionAudience = "aer") { if (token) db.prepare("DELETE FROM account_sessions WHERE token=?").run(tokenHash(token, audience)); },
     replace(userId: string, spots: readonly SavedSpot[], revision: number): boolean {
       return transaction(() => {
         if (data(userId).revision !== revision) return false;

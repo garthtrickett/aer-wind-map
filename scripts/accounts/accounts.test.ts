@@ -12,6 +12,7 @@ import { openAlertStore } from "../alerts/store.ts";
 import { hashSecret, linkLifetime, normalizeEmail, openAccountStore, sessionLifetime } from "./store.ts";
 import { createResendMailer } from "./email.ts";
 import { createAccountRuntime } from "./runtime.ts";
+import { allowWindyRequest, windyOrigin } from "../windy-http.ts";
 
 const spot = (id: string, links: readonly string[] = []): SavedSpot => ({
   id, name: id, point: { latitude: -8.7, longitude: 115.1 }, startYear: 2022, endYear: 2025,
@@ -151,6 +152,63 @@ test("HTTP rejects CSRF, unauthenticated writes, stale revisions, account switch
     for (let i = 0; i < 2; i++) assert.equal((await call("request-link", { email: "a@example.com" })).status, 202);
     assert.equal((await call("request-link", { email: "a@example.com" })).status, 429);
   } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); store.close(); alerts.close(); }
+});
+
+test("Windy can edit the same account with its own one-time link and session", async () => {
+  const store = openAccountStore(":memory:");
+  const now = Date.now();
+  const old = login(store, "windy@example.com", now);
+  assert.ok(store.replace(old.user.id, [spot("existing")], 0));
+  let link = "";
+  let handle: ReturnType<typeof createAccountHttp>;
+  const server = createServer((req, res) => {
+    if (!allowWindyRequest(req, res, new URL(req.url!, "http://localhost").pathname)) void handle(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  handle = createAccountHttp({ store, publicUrl: base, windyEnabled: true, clock: () => now,
+    mailer: async (_email, url) => { link = url; } });
+  const call = (path: string, origin: string, session?: string, body?: object, cookie?: string) =>
+    fetch(`${base}/api/account/${path}`, {
+      method: !body ? "GET" : path === "spots" ? "PUT" : "POST",
+      headers: { Origin: origin, ...(cookie ? { Cookie: `aer_session=${cookie}` } : {}),
+        ...(session ? { Authorization: `Bearer ${session}` } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  try {
+    const preflight = await fetch(`${base}/api/account/spots`, { method: "OPTIONS", headers: { Origin: windyOrigin } });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), windyOrigin);
+    assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
+    assert.equal((await (await call("session", windyOrigin, undefined, undefined, old.token)).json()).user, null);
+    assert.equal((await call("request-link", windyOrigin, undefined, { email: old.user.email })).status, 202);
+    const url = new URL(link);
+    assert.equal(url.pathname, "/windy-sign-in.html");
+    const token = new URLSearchParams(url.hash.slice(1)).get("login");
+    assert.equal((await call("confirm-link", base, undefined, { token })).status, 400);
+    const response = await call("confirm-link", windyOrigin, undefined, { token });
+    assert.equal(response.headers.get("set-cookie"), null);
+    const { user, spots, windySession } = await response.json();
+    assert.equal(user.id, old.user.id);
+    assert.equal(spots[0].id, "existing");
+    assert.equal((await call("confirm-link", windyOrigin, undefined, { token })).status, 400);
+    const denied = await call("spots", "https://www.windy.com.example.org", windySession, { userId: user.id, spots: [], revision: 1 });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get("access-control-allow-origin"), null);
+    assert.equal((await (await call("session", base, undefined, undefined, windySession)).json()).user, null);
+    assert.equal((await call("spots", windyOrigin, windySession, { userId: user.id, spots: [spot("updated")], revision: 1 })).status, 200);
+    assert.equal((await (await call("session", base, undefined, undefined, old.token)).json()).spots[0].id, "updated");
+    assert.equal((await call("logout", windyOrigin, windySession, { userId: user.id })).status, 200);
+    assert.equal((await (await call("session", windyOrigin, windySession)).json()).user, null);
+    assert.equal(store.session(old.token, now)?.id, user.id);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
 });
 
 test("email provider errors fail closed and runtime never enables login without durable configuration", async () => {

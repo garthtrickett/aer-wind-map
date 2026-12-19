@@ -1,0 +1,35 @@
+name: Publish AER Windy plugin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build:windy
+      - name: Upload to Windy
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          if [ -z "$WINDY_API_KEY" ]; then
+            echo "Set the WINDY_API_KEY repository secret with a Windy Plugins API key." >&2
+            exit 1
+          fi
+          cd dist/windy-plugin
+          jq --arg repositoryName "$GITHUB_REPOSITORY" --arg repositoryOwner "$GITHUB_REPOSITORY_OWNER" --arg commitSha "$GITHUB_SHA" \
+            '. + {repositoryName:$repositoryName,repositoryOwner:$repositoryOwner,commitSha:$commitSha}' plugin.json > manifest.json
+          mv manifest.json plugin.json
+          tar -cf "$RUNNER_TEMP/aer-windy.tar" .
+          curl --silent --show-error --fail-with-body https://node.windy.com/plugins/v1.0/upload \
+            -H "x-windy-api-key: $WINDY_API_KEY" -F "plugin_archive=@$RUNNER_TEMP/aer-windy.tar"

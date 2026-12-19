@@ -32,7 +32,7 @@ export const notificationFor = (watch: WatchedSpot, summary: ForecastAlertSummar
     ...evaluation.rules.map((rule) => `${rule.met ? "Met" : "Not met"}: ${rule.matchingDays} matching days in a ${rule.withinDays}-day period; need ${rule.minDays}.${rule.bestPeriod ? ` ${forecastPeriodLabel(rule.bestPeriod)}.` : " No complete period fits the look-ahead."}`),
     ...evaluation.linked.map((peer) => `Linked: ${peer.name} — ${peer.evaluation.matched ? "met" : "not met"}; ${peer.evaluation.rules.map((rule) => `${rule.matchingDays} matching days, need ${rule.minDays} in any ${rule.withinDays} days`).join(" or ")}.`),
     ...(evaluation.linked.length ? ["All linked conditions match during the same hours and dates."] : []),
-    `At least ${summary.requiredHours} consecutive hourly samples, between 06:00 and 18:00.`,
+    `At least ${summary.requiredHours} ${summary.requiredHours === 1 ? "hourly sample" : "consecutive hourly samples"}, between 06:00 and 18:00.`,
     ...evaluation.windows.map((window) => `${displayDate(window.start * 1000, summary.timezone)} ${clockText(window.start, summary.timezone)}–${clockText(window.end, summary.timezone)}`),
     `Local time: ${summary.timezone}.`,
     ...members.flatMap((member) => [
