@@ -18,4 +18,5 @@
   });
 </script>
 
-<div bind:this={host}></div>
+<div class="plugin__mobile-header">AER Surf</div>
+<section class="plugin__content" bind:this={host}></section>

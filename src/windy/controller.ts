@@ -56,7 +56,7 @@ export const mountAer = (host: HTMLElement) => {
   const measurement = L.polyline([], { dashArray: "7 6", color: "#e5fff4", weight: 3, interactive: false }).addTo(layer);
   const scale = document.createElement("div");
   Object.assign(scale.style, {
-    position: "absolute", bottom: "100px", right: "12px", zIndex: "401", pointerEvents: "none",
+    position: "absolute", bottom: "100px", right: "12px", zIndex: "2", pointerEvents: "none",
     height: "22px", boxSizing: "border-box", border: "2px solid white", borderTop: "none",
     background: "rgba(13,43,52,.68)", color: "white", font: "12px/18px system-ui", textAlign: "center",
     whiteSpace: "nowrap", textShadow: "0 1px 2px #11292a",
@@ -95,6 +95,8 @@ export const mountAer = (host: HTMLElement) => {
   let distancePoints: Leaflet.LatLng[] = [];
   let distance = "";
   let generation = 0;
+  let overviewScroll = 0;
+  let historyTrigger: HTMLElement | null = null;
 
   const mapTime = () => {
     const time = store.get("timestamp");
@@ -259,7 +261,7 @@ export const mountAer = (host: HTMLElement) => {
     if (life.signal.aborted) return;
     const current = reading();
     const selected = values(current);
-    render(html`<div class="aer-panel">
+    const overview = html`<div class="aer-overview" ?hidden=${state.history.open}>
       <nav aria-label="AER">
         <button type="button" ?disabled=${tab === "spots"} @click=${() => changeTab("spots")}>Saved spots</button>
         <button type="button" ?disabled=${tab === "observations"} @click=${() => changeTab("observations")}>Observations</button>
@@ -275,9 +277,8 @@ export const mountAer = (host: HTMLElement) => {
       </div>
       <section class="aer-point" aria-label="Point forecast">
         ${point ? html`
-          <div class="aer-point-heading"><strong>${state.history.saveName && state.history.open ? state.history.saveName :
-            `${point.latitude.toFixed(3)}°, ${point.longitude.toFixed(3)}°`}</strong>
-            <button type="button" @click=${() => dispatch({ kind: "historyOpened" })}>Conditions &amp; history</button>
+          <div class="aer-point-heading"><strong>${point.latitude.toFixed(3)}°, ${point.longitude.toFixed(3)}°</strong>
+            <button type="button" data-open-history @click=${() => dispatch({ kind: "historyOpened" })}>Conditions &amp; history</button>
           </div>
           ${forecastBusy ? html`<p role="status">Loading point forecast…</p>` : html`
             <dl><dt>ECMWF wind</dt><dd>${selected.wind}</dd>
@@ -320,6 +321,9 @@ export const mountAer = (host: HTMLElement) => {
           <button type="submit" ?disabled=${state.account.busy}>Check code</button>
         </form>` : nothing}
       ${observationsView(state.observations, dispatch, Date.now())}
+    </div>`;
+    render(html`<div class="aer-panel">
+      ${overview}
       ${historyView(state.history, dispatch, state.savedSpots, state.dayLookup, Date.now(),
         state.compassForecast, mapTime(), state.placeSearch, state.account, "windy")}
     </div>`, root);
@@ -357,6 +361,12 @@ export const mountAer = (host: HTMLElement) => {
       const result = accounts.persist(next.savedSpots);
       return result.ok ? next : present(previous, { kind: "savedSpotsPersistFailed", error: result.error });
     })() : next;
+    const historyOpened = state.history.open && !previous.history.open;
+    const historyClosed = !state.history.open && previous.history.open;
+    if (historyOpened) {
+      overviewScroll = host.scrollTop;
+      historyTrigger = shadow.activeElement instanceof HTMLElement ? shadow.activeElement : null;
+    }
     if (historyRequest && (!state.history.open || state.history.requestedKey !== historyRequest.key)) {
       historyRequest.controller.abort();
       historyRequest = null;
@@ -373,6 +383,18 @@ export const mountAer = (host: HTMLElement) => {
     if (state.observations.data !== previous.observations.data || state.observations.zoom !== previous.observations.zoom ||
       state.observations.wind !== previous.observations.wind) updateStations();
     paint();
+    if (historyOpened) {
+      const panel = root.querySelector<HTMLElement>(".history-panel");
+      panel?.scrollIntoView({ block: "start" });
+      panel?.focus({ preventScroll: true });
+    } else if (historyClosed) {
+      host.scrollTop = overviewScroll;
+      if (proposal.kind === "historyClosed") {
+        const trigger = historyTrigger ?? root.querySelector<HTMLElement>("[data-open-history]");
+        trigger?.focus({ preventScroll: true });
+      }
+      historyTrigger = null;
+    }
     const work = nap(state);
     if (work) runEffect(work);
     const telegram = state.telegram.request;
