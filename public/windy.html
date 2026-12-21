@@ -3,7 +3,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AER Surf in Windy</title>
+<style>
+body{font:1rem/1.5 system-ui;margin:3rem auto;padding:0 1rem;max-width:36rem;color:#182431}
+button,input{font:inherit}
+input{box-sizing:border-box;width:100%;padding:.5rem;margin:.35rem 0}
+li{margin-bottom:.65rem}
+</style>
 <h1>AER Surf in Windy</h1>
-<p><a href="https://www.windy.com/plugin/aer-surf" rel="noreferrer">Open AER Surf</a></p>
+<p><a id="open-windy" href="https://www.windy.com/plugin/aer-surf" rel="noreferrer">Open AER Surf in Windy</a></p>
+<h2>Install AER Surf the first time</h2>
+<ol>
+  <li>Open <a href="https://www.windy.com/plugins" target="_blank" rel="noopener noreferrer">Windy Plugins</a> and choose <strong>Load plugin directly from URL</strong>.</li>
+  <li>
+    <label for="plugin-url">Paste the AER Surf installation URL</label>
+    <input id="plugin-url" type="url" value="https://windy-plugins.com/3189677/windy-plugin-aer/0.1.1/plugin.min.js" readonly spellcheck="false">
+    <button id="copy-url" type="button" hidden>Copy URL</button>
+    <span id="copy-status" role="status"></span>
+  </li>
+  <li>Choose <strong>Install untrusted plugin</strong> in Windy, then open AER Surf.</li>
+</ol>
+<p>Use the same email under <strong>Account</strong> to sync your saved spots. If your spots are stored only in this browser, open the <a href="/index.html">standalone AER</a> and import them into your account.</p>
 <script type="module" src="/windy-entry.js"></script>
 </html>
