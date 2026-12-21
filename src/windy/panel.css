@@ -7,7 +7,7 @@ button, input, select { color: inherit; }
 .aer-panel :where(nav, .aer-tools, .aer-point, .aer-spots, .aer-login) button, .aer-overview > button {
   padding: 6px 10px; color: #163d39; background: #ecf6f2; border: 1px solid #9bbdb0; border-radius: 6px;
 }
-.aer-overview > nav button:disabled, .aer-tools button[aria-pressed=true] { background: #18675b; color: white; opacity: 1; }
+.aer-overview > nav button:disabled { background: #18675b; color: white; opacity: 1; }
 .aer-panel input[type=search], .aer-login input { padding: 7px; border: 1px solid #9bbdb0; border-radius: 6px; background: white; max-width: 100%; }
 .aer-point { background: #edf6f2; padding: 12px; border-radius: 8px; }
 .aer-point p { margin: 6px 0; }

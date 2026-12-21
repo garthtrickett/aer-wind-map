@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from "@windy/interfaces";
 
 const config: ExternalPluginConfig = {
   name: "windy-plugin-aer",
-  version: "0.1.2",
+  version: "0.1.3",
   title: "AER Surf",
   description: "Saved surf spots, primary swell, historical conditions, and forecast alerts.",
   icon: "🌊",

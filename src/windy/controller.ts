@@ -53,7 +53,6 @@ export const mountAer = (host: HTMLElement) => {
   const layer = L.layerGroup().addTo(map);
   const saved = L.layerGroup().addTo(layer);
   const observed = L.layerGroup().addTo(layer);
-  const measurement = L.polyline([], { dashArray: "7 6", color: "#e5fff4", weight: 3, interactive: false }).addTo(layer);
   const scale = document.createElement("div");
   Object.assign(scale.style, {
     position: "absolute", bottom: "100px", right: "12px", zIndex: "2", pointerEvents: "none",
@@ -91,9 +90,6 @@ export const mountAer = (host: HTMLElement) => {
   let historyRequest: { key: string; controller: AbortController } | null = null;
   let archiveRequest: AbortController | null = null;
   let archiveReady = new Set<string>();
-  let measure = false;
-  let distancePoints: Leaflet.LatLng[] = [];
-  let distance = "";
   let generation = 0;
   let overviewScroll = 0;
   let historyTrigger: HTMLElement | null = null;
@@ -149,25 +145,10 @@ export const mountAer = (host: HTMLElement) => {
   const closeHistory = () => {
     if (state.history.open) dispatch({ kind: "historyClosed" });
   };
-  const drawDistance = (points: Leaflet.LatLng[]) => {
-    measurement.setLatLngs(points);
-    const meters = points.length === 2 ? map.distance(points[0], points[1]) : 0;
-    distance = meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : meters > 0 ? `${Math.round(meters)} m` : "";
-    paint();
-  };
   const mapClick = ({ lat, lon }: SingleClickParams) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    const latlng = L.latLng(lat, lon);
-    if (measure) {
-      distancePoints = distancePoints.length === 1 ? [...distancePoints, latlng] : [latlng];
-      drawDistance(distancePoints);
-      return;
-    }
     closeHistory();
-    select(coordinates(latlng.wrap()));
-  };
-  const mapMove = ({ latlng }: Leaflet.LeafletMouseEvent) => {
-    if (measure && distancePoints.length === 1) drawDistance([distancePoints[0], latlng]);
+    select(coordinates(L.latLng(lat, lon).wrap()));
   };
   const observationsAtViewport = () => {
     updateScale();
@@ -270,10 +251,6 @@ export const mountAer = (host: HTMLElement) => {
       <div class="aer-tools">
         <button type="button" @click=${() => { store.set("overlay", "wind"); store.set("product", "ecmwf"); }}>Wind</button>
         <button type="button" @click=${() => { store.set("overlay", "swell1"); store.set("product", "ecmwfWaves"); }}>Primary swell</button>
-        <button type="button" aria-pressed=${measure} @click=${() => { closeHistory(); measure = !measure; distancePoints = []; drawDistance([]); }}>
-          ${measure ? "Clear measure" : "Measure"}
-        </button>
-        ${measure ? html`<output>${distance || (distancePoints.length ? "Choose the second point" : "Choose the starting point")}</output>` : nothing}
       </div>
       <section class="aer-point" aria-label="Point forecast">
         ${point ? html`
@@ -470,7 +447,6 @@ export const mountAer = (host: HTMLElement) => {
 
   bindHistoryControls(root, () => state.history, dispatch, life.signal);
   singleclick.on(pluginName, mapClick);
-  map.on("mousemove", mapMove);
   map.on("moveend", observationsAtViewport);
   store.on("timestamp", paint);
   const timer = window.setInterval(() => {
@@ -501,7 +477,6 @@ export const mountAer = (host: HTMLElement) => {
       window.clearInterval(refresh);
       store.off("timestamp", paint);
       singleclick.off(pluginName, mapClick);
-      map.off("mousemove", mapMove);
       map.off("moveend", observationsAtViewport);
       miniMap?.remove();
       layer.remove();
